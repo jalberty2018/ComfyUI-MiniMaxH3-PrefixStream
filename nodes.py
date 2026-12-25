@@ -3672,7 +3672,10 @@ class MiniMaxClipBinLineageDecodeNode:
 
         raw = (lineage or "").strip()
         if not raw or raw == "[INITIAL_GENERATION]":
-            raise ValueError("MiniMaxClipBinLineageDecode: 请先在媒体库中选择一个已生成的镜头作为导出目标")
+            from comfy_execution.graph import ExecutionBlocker
+
+            # There is no saved lineage to export while generating the first clip.
+            return (ExecutionBlocker(None),) * len(self.RETURN_TYPES)
 
         project_name = ""
         start_clip_id = ""
