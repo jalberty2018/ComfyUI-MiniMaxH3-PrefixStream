@@ -3800,16 +3800,20 @@ class MiniMaxContextAVVAEDecodeNode:
 
 if __package__:
     from .engine.video_import import ImportVideo
+    from .engine.encrypted_media import SaveEncryptedMedia, LoadEncryptedMedia
     from .pipeline.refresh_v2 import RefreshV2
     from .pipeline.one_take import history_scores, root_interior_framing_score, should_refresh
     from .pipeline.rolling_scene_anchor import resolve_branch_chain, select_rolling_scene_root
 else:
     from engine.video_import import ImportVideo
+    from engine.encrypted_media import SaveEncryptedMedia, LoadEncryptedMedia
     from pipeline.refresh_v2 import RefreshV2
     from pipeline.one_take import history_scores, root_interior_framing_score, should_refresh
     from pipeline.rolling_scene_anchor import resolve_branch_chain, select_rolling_scene_root
 
 NODE_CLASS_MAPPINGS = {
+    "MiniMaxSaveEncryptedMedia": SaveEncryptedMedia,
+    "MiniMaxLoadEncryptedMedia": LoadEncryptedMedia,
     "MiniMaxRefreshV2": RefreshV2,
     "MiniMaxClipBinImportVideo": ImportVideo,
     "MiniMaxDiskVideoStream": MiniMaxDiskVideoStreamNode,
@@ -3835,6 +3839,8 @@ NODE_CLASS_MAPPINGS = {
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
+    "MiniMaxSaveEncryptedMedia": "MiniMax H3 Save Encrypted Media",
+    "MiniMaxLoadEncryptedMedia": "MiniMax H3 Load Encrypted Media",
     "MiniMaxRefreshV2": "MiniMax H3 Refresh V2 (Experimental)",
     "MiniMaxDiskVideoStream": "MiniMax H3 Disk Video Stream",
     "MiniMaxPrefixCacheConfig": "MiniMax H3 Continuation Config",
