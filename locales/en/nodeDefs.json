@@ -164,7 +164,7 @@
     "inputs": {
       "video_vae": {
         "name": "Video VAE",
-        "tooltip": "MiniMax H3 video VAE model."
+        "tooltip": "Connect the standard H3 video VAE or the VAE output of Load MiniMax-H3 CrispVAE."
       },
       "curr_latent": {
         "name": "Current Latent",
@@ -195,7 +195,7 @@
     "inputs": {
       "video_vae": {
         "name": "Video VAE",
-        "tooltip": "MiniMax H3 video VAE model."
+        "tooltip": "Connect the standard H3 video VAE or the VAE output of Load MiniMax-H3 CrispVAE."
       },
       "lineage": {
         "name": "Lineage",
@@ -472,7 +472,7 @@
     "display_name": "MiniMax H3 Safe VAE Decode (Video)",
     "description": "Safe video VAE decoder supporting NestedTensor AV latents.",
     "inputs": {
-      "vae": { "name": "VAE", "tooltip": "MiniMax H3 video VAE model." },
+      "vae": { "name": "VAE", "tooltip": "Connect the standard H3 video VAE or the VAE output of Load MiniMax-H3 CrispVAE." },
       "samples": { "name": "Samples", "tooltip": "Video latent or joint NestedTensor AV latent." }
     },
     "outputs": {

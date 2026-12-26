@@ -3530,7 +3530,7 @@ class MiniMaxClipBinLineageDecodeNode:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "video_vae": ("VAE",),
+                "video_vae": ("VAE", {"tooltip": "Connect the standard H3 video VAE or the VAE output of Load MiniMax-H3 CrispVAE."}),
                 "lineage": ("STRING", {
                     "forceInput": True,
                     "tooltip": "直接连接 MiniMaxClipBinTreePicker / Picker 的 lineage（或 clip_id）输出。全自动识别项目、起点与终点区间及每段真实重叠帧数。",
@@ -3742,7 +3742,7 @@ class MiniMaxContextAVVAEDecodeNode:
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "video_vae": ("VAE",),
+                "video_vae": ("VAE", {"tooltip": "Connect the standard H3 video VAE or the VAE output of Load MiniMax-H3 CrispVAE."}),
                 "curr_latent": ("LATENT", {
                     "tooltip": "当前采样器输出的联合 AV Latent。",
                 }),
