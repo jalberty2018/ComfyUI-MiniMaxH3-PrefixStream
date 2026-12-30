@@ -2785,6 +2785,8 @@ class MiniMaxLoadLatentNode:
 class MiniMaxClipBinSaverNode:
     """Saves a unified MiniMax H3 AV Latent into the Clip Bin media pool with keyframes, preview card, and rich metadata."""
 
+    encrypt_images = False
+
     @classmethod
     def INPUT_TYPES(cls):
         return {
@@ -2865,6 +2867,8 @@ class MiniMaxClipBinSaverNode:
             return s if s.lower() not in ("true", "false", "none") else ""
 
         def _build_saver_ui(clip_dir_path: str, cid: str):
+            if self.encrypt_images:
+                return []
             try:
                 import folder_paths
                 base_dir = folder_paths.get_output_directory()
@@ -2915,9 +2919,10 @@ class MiniMaxClipBinSaverNode:
                 associated_video_path=resolved_vname_upg,
                 raw_video_source=video_file_name,
                 audio_dict=audio_upg,
-                save_video=save_video,
+                save_video=save_video and not self.encrypt_images,
                 prompt=prompt if isinstance(prompt, str) else str(prompt or ""),
                 two_pass_mode=eff_tp_mode,
+                encrypt_images=self.encrypt_images,
             )
             logger.info("[Clip Bin Saver] Upgraded clip '%s' in '%s' with Pass-2 HD (%s -> %s)",
                         upgrade_clip_id, upgrade_proj, upg_meta.get("pass1_resolution"), upg_meta.get("pass2_resolution"))
@@ -2994,7 +2999,7 @@ class MiniMaxClipBinSaverNode:
             associated_video_path=resolved_video_name,
             raw_video_source=video_file_name,
             audio_dict=audio,
-            save_video=save_video,
+            save_video=save_video and not self.encrypt_images,
             continuation_state=merged_state,
             parent_end_steps=parent_end_steps,
             parent_end_frames=parent_end_frames,
@@ -3002,6 +3007,7 @@ class MiniMaxClipBinSaverNode:
             bridge_links=edit.rejoin if edit is not None else bridge,
             mask_original_clip_id=edit.source["clip_id"] if edit is not None and edit.source else None,
             two_pass_mode=eff_tp_mode,
+            encrypt_images=self.encrypt_images,
         )
 
         preview_tensor = pil_to_tensor(preview_pil)
@@ -3014,6 +3020,10 @@ class MiniMaxClipBinSaverNode:
             "ui": {"images": ui_images},
             "result": (meta_obj.clip_id, preview_tensor, clip_dir)
         }
+
+
+class MiniMaxClipBinSaverEncryptNode(MiniMaxClipBinSaverNode):
+    encrypt_images = True
 
 
 def _extract_video_frame_tensor(video_path: str, frame_index: int) -> Optional[torch.Tensor]:
@@ -3804,6 +3814,10 @@ class MiniMaxClipBinTreePickerNode(MiniMaxClipBinPickerNode):
         return output
 
     CATEGORY = "MiniMaxH3/ClipBin"
+
+
+class MiniMaxClipBinTreePickerEncryptNode(MiniMaxClipBinTreePickerNode):
+    """Frame-only picker for session-encrypted clip previews."""
 
 
 class MiniMaxSafeVAEDecodeNode:
@@ -4830,9 +4844,11 @@ NODE_CLASS_MAPPINGS = {
     "MiniMaxSaveLatent": MiniMaxSaveLatentNode,
     "MiniMaxLoadLatent": MiniMaxLoadLatentNode,
     "MiniMaxClipBinSaver": MiniMaxClipBinSaverNode,
+    "PrefixStreamClipBinSaverEncrypt": MiniMaxClipBinSaverEncryptNode,
     "PrefixStreamClipBinSaver": MiniMaxClipBinSaverNode,
     "MiniMaxClipBinPicker": MiniMaxClipBinPickerNode,
     "PrefixStreamClipBinPicker": MiniMaxClipBinPickerNode,
+    "MiniMaxClipBinTreePickerEncrypt": MiniMaxClipBinTreePickerEncryptNode,
     "MiniMaxClipBinTreePicker": MiniMaxClipBinTreePickerNode,
     "MiniMaxClipContextUnpack": MiniMaxClipContextUnpackNode,
     "MiniMaxSafeVAEDecode": MiniMaxSafeVAEDecodeNode,
@@ -4859,9 +4875,11 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "MiniMaxSaveLatent": "MiniMax H3 Save AV Latent (Standalone)",
     "MiniMaxLoadLatent": "MiniMax H3 Load AV Latent (Standalone)",
     "MiniMaxClipBinSaver": "MiniMax H3 Clip Bin Saver (Media Pool)",
+    "PrefixStreamClipBinSaverEncrypt": "MiniMax H3 Clip Bin Saver (Encrypt)",
     "PrefixStreamClipBinSaver": "MiniMax H3 Clip Bin Saver (PrefixStream)",
     "MiniMaxClipBinPicker": "MiniMax H3 Clip Bin Picker (Gallery Loader)",
     "PrefixStreamClipBinPicker": "MiniMax H3 Clip Bin Picker (PrefixStream)",
+    "MiniMaxClipBinTreePickerEncrypt": "MiniMax H3 Clip Bin Tree Picker (Encrypt)",
     "MiniMaxClipBinTreePicker": "MiniMax H3 Clip Bin Tree Picker (Lineage Graph)",
     "MiniMaxClipContextUnpack": "MiniMax H3 Context & Lineage Unpack",
     "MiniMaxSafeVAEDecode": "MiniMax H3 Safe VAE Decode (Video)",

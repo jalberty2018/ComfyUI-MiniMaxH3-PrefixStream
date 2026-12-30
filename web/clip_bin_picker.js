@@ -1117,7 +1117,7 @@ app.registerExtension({
             }
             return;
         }
-        if (nodeData.name === "MiniMaxClipBinSaver" || nodeData.name === "PrefixStreamClipBinSaver") {
+        if (nodeData.name === "MiniMaxClipBinSaver" || nodeData.name === "PrefixStreamClipBinSaver" || nodeData.name === "PrefixStreamClipBinSaverEncrypt") {
             const onNodeCreated = nodeType.prototype.onNodeCreated;
             nodeType.prototype.onNodeCreated = function () {
                 const r = onNodeCreated ? onNodeCreated.apply(this, arguments) : undefined;
@@ -1136,12 +1136,12 @@ app.registerExtension({
         if (
             nodeData.name !== "MiniMaxClipBinPicker" &&
             nodeData.name !== "PrefixStreamClipBinPicker" &&
-            nodeData.name !== "MiniMaxClipBinTreePicker"
+            !isTreePicker(nodeData.name)
         ) {
             return;
         }
 
-        const missingBackend = nodeData.name === "MiniMaxClipBinTreePicker"
+        const missingBackend = isTreePicker(nodeData.name)
             && Array.isArray(nodeData.output_name) && !nodeData.output_name.includes("video_frames");
         const missingPass2Backend = Array.isArray(nodeData.output_name) && !nodeData.output_name.includes("pass2_latent");
         const onNodeCreated = nodeType.prototype.onNodeCreated;
@@ -1158,7 +1158,7 @@ app.registerExtension({
             const r = onConfigure ? onConfigure.apply(this, arguments) : undefined;
             this.imgs = null;
             // Older serialized workflows may still supply exactly seven slots.
-            if (!missingBackend && nodeData.name === "MiniMaxClipBinTreePicker" && this.outputs?.length === 7
+            if (!missingBackend && isTreePicker(nodeData.name) && this.outputs?.length === 7
                 && !this.outputs.some(o => o.name === "video_frames")) {
                 this.addOutput("video_frames", "IMAGE");
             }
@@ -1723,6 +1723,10 @@ async function postClipOrder(project, clip_id, parent_clip_id, reset = false) {
     return d.order || { parent_clip_id: parent_clip_id || null, link_type };
 }
 
+function isTreePicker(type) {
+    return type === "MiniMaxClipBinTreePicker" || type === "MiniMaxClipBinTreePickerEncrypt";
+}
+
 function setupClipBinPickerWidget(node) {
     let closeCurrentModal = null;
     let activeNameEditor = null;
@@ -1784,7 +1788,7 @@ function setupClipBinPickerWidget(node) {
     hideAllNativeWidgets();
     node._minimaxHideNativeWidgets = hideAllNativeWidgets;
 
-    const isTreePickerNode = node.type === "MiniMaxClipBinTreePicker" || node.comfyClass === "MiniMaxClipBinTreePicker";
+    const isTreePickerNode = isTreePicker(node.type) || isTreePicker(node.comfyClass);
     let currentView = node.properties?.clip_bin_view || (isTreePickerNode ? "tree" : (viewModeWidget?.value?.toLowerCase?.().includes("tree") ? "tree" : "deck"));
     let searchQuery = "";
     let filterDrawerOpen = false;
@@ -1918,7 +1922,7 @@ function setupClipBinPickerWidget(node) {
             const links = graph?.links || {};
             const getLink = (id) => (id == null ? null : (typeof links.get === "function" ? links.get(id) : links[id]));
             for (const n of nodes) {
-                if (!n || !["MiniMaxContextAVVAEDecode", "MiniMaxClipBinLineageDecode", "MiniMaxClipBinTreePicker"].includes(n.type)) continue;
+                if (!n || !["MiniMaxContextAVVAEDecode", "MiniMaxClipBinLineageDecode", "MiniMaxClipBinTreePicker", "MiniMaxClipBinTreePickerEncrypt"].includes(n.type)) continue;
                 const inp = (n.inputs || []).find(i => i?.name === "video_vae");
                 const lnk = inp?.link != null ? getLink(inp.link) : null;
                 if (!lnk) continue;
@@ -8122,6 +8126,13 @@ function setupClipBinPickerWidget(node) {
                 updateProjectTriggerLabel();
             }
             const clips = data.clips || [];
+            if ([node.type, node.comfyClass].includes("MiniMaxClipBinTreePickerEncrypt")) {
+                for (const clip of clips) {
+                    clip.video_url = clip.pass1_video_url = "";
+                    clip.has_video = clip.has_pass1_video = false;
+                    clip.tail_frame_url = clip.thumbnail_url || clip.tail_frame_url;
+                }
+            }
             const previousSource = maskRoute && maskSourceClip(currentSelection)?.clip_id;
             lastLoadedClips = clips;
             const byId = new Map(clips.map(c => [c.clip_id, c]));

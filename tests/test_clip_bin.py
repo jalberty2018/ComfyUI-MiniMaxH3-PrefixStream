@@ -106,6 +106,24 @@ class TestClipBin(unittest.TestCase):
             assert os.path.isfile(os.path.join(bin_path, "preview.png"))
             assert os.path.isfile(os.path.join(bin_path, "meta.json"))
 
+            from engine.clip_bin_images import image_bytes
+            with open(os.path.join(bin_path, "preview.png"), "rb") as plain:
+                assert plain.read(4) == b"\x89PNG"
+            encrypted_id, _, encrypted_path = nodes.MiniMaxClipBinSaverEncryptNode().save_clip(
+                latent=latent, project_name="Encrypted", images=images
+            )["result"]
+            for filename in ("preview.png", "first_frame.png", "tail_frame.png"):
+                path = os.path.join(encrypted_path, filename)
+                with open(path, "rb") as stored:
+                    assert not stored.read().startswith(b"\x89PNG")
+                assert image_bytes(path).startswith(b"\x89PNG")
+
+            tree_result = nodes.MiniMaxClipBinTreePickerEncryptNode().pick_clip(
+                project_name="Encrypted", clip_selection=encrypted_id
+            )["result"]
+            torch.testing.assert_close(tree_result[1], images[-1:], atol=1/255, rtol=0)
+            torch.testing.assert_close(tree_result[2], images[:1], atol=1/255, rtol=0)
+
             # Test Picker
             picker = nodes.MiniMaxClipBinPickerNode()
             res_pick = picker.pick_clip(

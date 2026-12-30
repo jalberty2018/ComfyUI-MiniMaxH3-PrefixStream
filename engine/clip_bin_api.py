@@ -452,6 +452,10 @@ def register_clip_bin_routes() -> None:
             return web.Response(status=403, text="Access forbidden")
         if not os.path.isfile(file_path):
             return web.Response(status=404, text="Asset not found")
+        if filename.lower().endswith(".png"):
+            from .clip_bin_images import image_bytes
+            content = await asyncio.to_thread(image_bytes, file_path)
+            return web.Response(body=content, content_type="image/png", headers={"Cache-Control": "no-store"})
         return web.FileResponse(file_path)
 
     @routes.post("/minimax/clip_bin/rate")

@@ -26,6 +26,7 @@ from typing import Dict, Any, List, Optional, Tuple
 import torch
 from .video_path_security import VIDEO_EXTENSIONS
 from .continuation_state import PASS1_VIDEO_KEY, encode_state, decode_state
+from .clip_bin_images import open_image, save_image
 from .clip_bin_storage import get_bin_root
 
 PASS2_LATENT_FILENAME = "pass2_latent.safetensors"
@@ -112,6 +113,7 @@ class ClipMeta:
     parent_end_steps: Optional[int] = None
     parent_end_frames: Optional[int] = None
     associated_video_path: Optional[str] = None
+    encrypted_images: bool = False
     has_video: bool = False
     video_file: Optional[str] = None
     notes: Optional[str] = None
@@ -706,6 +708,7 @@ def save_clip_asset(
     mask_original_clip_id: Optional[str] = None,
     pass2_video_tensor: Optional[torch.Tensor] = None,
     two_pass_mode: Optional[str] = None,
+    encrypt_images: bool = False,
 ) -> Tuple[ClipMeta, str, Image.Image]:
     """Packages and persists a complete MiniMax Clip Bin asset.
     
@@ -832,6 +835,7 @@ def save_clip_asset(
     p2_res = _latent_pixel_resolution(pass2_video_cpu) if has_pass2 else None
     norm_link_type = "scene_cut" if (parent_clip_id and str(link_type or "").strip() == "scene_cut") else "continue"
     meta_obj = ClipMeta(
+        encrypted_images=encrypt_images,
         clip_id=clip_id,
         project_name=project_name,
         shot_tag=shot_tag,
@@ -906,17 +910,17 @@ def save_clip_asset(
     if images is not None and isinstance(images, torch.Tensor) and images.ndim == 4 and len(images) > 0:
         first_pil = tensor_to_pil(images[0])
         tail_pil = tensor_to_pil(images[-1])
-        first_pil.save(first_path, "PNG")
-        tail_pil.save(tail_path, "PNG")
+        save_image(first_pil, first_path, encrypt_images)
+        save_image(tail_pil, tail_path, encrypt_images)
         preview_pil = create_side_by_side_preview(first_pil, tail_pil)
-        preview_pil.save(preview_path, "PNG")
+        save_image(preview_pil, preview_path, encrypt_images)
     else:
         first_pil = create_placeholder_card(f"Start Frame: {shot_tag}", f"{frame_count} frames | {duration}s")
         tail_pil = create_placeholder_card(f"Tail Frame: {shot_tag}", f"Ready for Next Clip Handover")
-        first_pil.save(first_path, "PNG")
-        tail_pil.save(tail_path, "PNG")
+        save_image(first_pil, first_path, encrypt_images)
+        save_image(tail_pil, tail_path, encrypt_images)
         preview_pil = create_side_by_side_preview(first_pil, tail_pil)
-        preview_pil.save(preview_path, "PNG")
+        save_image(preview_pil, preview_path, encrypt_images)
 
     # 3. Video Asset Archiving
     video_saved = False
@@ -1008,9 +1012,9 @@ def load_clip_pass_pair(
 
     first_path = os.path.join(clip_dir, "first_frame.png")
     tail_path = os.path.join(clip_dir, "tail_frame.png")
-    tail_pil = Image.open(tail_path) if os.path.isfile(tail_path) else create_placeholder_card("Tail Frame", clip_id)
+    tail_pil = open_image(tail_path) if os.path.isfile(tail_path) else create_placeholder_card("Tail Frame", clip_id)
     tail_tensor = pil_to_tensor(tail_pil)
-    first_pil = Image.open(first_path) if os.path.isfile(first_path) else create_placeholder_card("First Frame", clip_id)
+    first_pil = open_image(first_path) if os.path.isfile(first_path) else create_placeholder_card("First Frame", clip_id)
     first_tensor = pil_to_tensor(first_pil)
 
     meta_json_path = os.path.join(clip_dir, "meta.json")
@@ -1060,6 +1064,7 @@ def save_pass2_for_existing_clip(
     fps: float = 24.0,
     prompt: Optional[str] = None,
     two_pass_mode: Optional[str] = None,
+    encrypt_images: bool = False,
 ) -> Tuple[Dict[str, Any], str, Image.Image]:
     """Upgrades an existing clip in place by writing pass2_latent.safetensors without altering Pass 1 or lineage."""
     if not torch.is_tensor(video_tensor) or video_tensor.ndim != 5:
@@ -1083,6 +1088,9 @@ def save_pass2_for_existing_clip(
     if os.path.isfile(meta_json_path):
         with open(meta_json_path, "r", encoding="utf-8") as f:
             meta_dict = json.load(f)
+
+    if bool(meta_dict.get("encrypted_images")) != encrypt_images:
+        raise ValueError("Use the same Clip Bin Saver mode as the original clip for a Pass-2 upgrade.")
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     pass2_file = os.path.join(clip_dir, PASS2_LATENT_FILENAME)
@@ -1118,7 +1126,7 @@ def save_pass2_for_existing_clip(
                     logger.warning("[Clip Bin] Failed to back up Pass-1 video for '%s': %s", clip_id, exc)
             if os.path.isfile(p1_vpath):
                 meta_dict["pass1_video_file"] = p1_vname
-        if meta_dict.get("has_video"):
+        if encrypt_images or meta_dict.get("has_video"):
             for src_n, dst_n in (("first_frame.png", "pass1_first_frame.png"), ("tail_frame.png", "pass1_tail_frame.png")):
                 src_p = os.path.join(clip_dir, src_n)
                 dst_p = os.path.join(clip_dir, dst_n)
@@ -1130,12 +1138,12 @@ def save_pass2_for_existing_clip(
     if images is not None and isinstance(images, torch.Tensor) and images.ndim == 4 and len(images) > 0:
         first_pil = tensor_to_pil(images[0])
         tail_pil = tensor_to_pil(images[-1])
-        first_pil.save(first_path, "PNG")
-        tail_pil.save(tail_path, "PNG")
+        save_image(first_pil, first_path, encrypt_images)
+        save_image(tail_pil, tail_path, encrypt_images)
         preview_pil = create_side_by_side_preview(first_pil, tail_pil)
-        preview_pil.save(preview_path, "PNG")
+        save_image(preview_pil, preview_path, encrypt_images)
     elif os.path.isfile(preview_path):
-        preview_pil = Image.open(preview_path).convert("RGB")
+        preview_pil = open_image(preview_path).convert("RGB")
     else:
         preview_pil = create_placeholder_card(str(meta_dict.get("shot_tag") or clip_id), "Pass 2 HD")
 
@@ -1254,9 +1262,10 @@ def delete_pass2_for_clip(project_name: str, clip_id: str) -> Dict[str, Any]:
             pass
     if os.path.isfile(p1_first) and os.path.isfile(p1_tail):
         try:
-            with Image.open(p1_first) as fi, Image.open(p1_tail) as ti:
-                create_side_by_side_preview(fi.convert("RGB"), ti.convert("RGB")).save(
-                    os.path.join(clip_dir, "preview.png"), "PNG"
+            with open_image(p1_first) as fi, open_image(p1_tail) as ti:
+                save_image(
+                    create_side_by_side_preview(fi.convert("RGB"), ti.convert("RGB")), os.path.join(clip_dir, "preview.png"),
+                    bool(meta_dict.get("encrypted_images")),
                 )
         except Exception:
             pass
@@ -1511,6 +1520,9 @@ def render_pass1_preview_for_clip(
         except Exception as exc:
             logger.debug("[Clip Bin] Could not load parent Pass-1 '%s' for preview decode: %s", parent_id, exc)
 
+    if meta_dict.get("encrypted_images"):
+        raise ValueError("Video preview generation is unavailable for an encrypted clip.")
+
     images = None
     audio_out = None
     try:
@@ -1524,8 +1536,8 @@ def render_pass1_preview_for_clip(
         if images is None or not isinstance(images, torch.Tensor) or images.ndim != 4 or len(images) == 0:
             raise RuntimeError("Pass-1 preview decode returned empty image frames.")
 
-        tensor_to_pil(images[0]).save(os.path.join(clip_dir, "pass1_first_frame.png"), "PNG")
-        tensor_to_pil(images[-1]).save(os.path.join(clip_dir, "pass1_tail_frame.png"), "PNG")
+        save_image(tensor_to_pil(images[0]), os.path.join(clip_dir, "pass1_first_frame.png"), False)
+        save_image(tensor_to_pil(images[-1]), os.path.join(clip_dir, "pass1_tail_frame.png"), False)
         dest_mp4 = os.path.join(clip_dir, "video_pass1.mp4")
         fps = float(meta_dict.get("fps") or 24.0)
         if not encode_images_to_mp4(images, dest_mp4, fps=fps, audio_dict=audio_out):

@@ -12,10 +12,11 @@ logger = logging.getLogger("minimax_prefix_stream")
 FRAME_SLOT = 7
 MASK_MODE = "Mask Edit (遮罩重绘)"
 TREE_PICKER = "MiniMaxClipBinTreePicker"
-PICKERS = (TREE_PICKER, "MiniMaxClipBinPicker", "PrefixStreamClipBinPicker")
+TREE_PICKERS = (TREE_PICKER, "MiniMaxClipBinTreePickerEncrypt")
+PICKERS = (*TREE_PICKERS, "MiniMaxClipBinPicker", "PrefixStreamClipBinPicker")
 APPLIER = "MiniMaxPrefixCacheApplier"
 SECOND_PASS = "MiniMaxSecondPassPrepare"
-SAVERS = ("PrefixStreamClipBinSaver", "MiniMaxClipBinSaver")
+SAVERS = ("PrefixStreamClipBinSaverEncrypt", "PrefixStreamClipBinSaver", "MiniMaxClipBinSaver")
 STAGE_TWO_PASS = "two_pass"
 STAGE_PASS1_ONLY = "pass1_only"
 STAGE_PASS2_ONLY = "pass2_only"
@@ -249,7 +250,7 @@ def route_storyboard_prompt(request):
         targets = [str(key) for key in targets]
         request = dict(request, partial_execution_targets=targets)
     trees = {key: node["inputs"] for key, node in graph.items()
-             if isinstance(node, dict) and node.get("class_type") == TREE_PICKER
+             if isinstance(node, dict) and node.get("class_type") in TREE_PICKERS
              and isinstance(node.get("inputs"), dict)}
     if not trees:
         routed = _route_two_pass_stage(graph, targets)
@@ -348,7 +349,7 @@ def mark_frame_requests(request):
     if not isinstance(graph, dict):
         return request
     pickers = {key: node["inputs"] for key, node in graph.items()
-               if isinstance(node, dict) and node.get("class_type") == TREE_PICKER
+               if isinstance(node, dict) and node.get("class_type") in TREE_PICKERS
                and isinstance(node.get("inputs"), dict)}
     if not pickers:
         return request

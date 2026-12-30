@@ -136,6 +136,7 @@ export const NODE_COMBO_OPTION_LABELS = {
     MiniMaxClipBinPicker: CLIP_BIN_COMBO_LABELS,
     PrefixStreamClipBinPicker: CLIP_BIN_COMBO_LABELS,
     MiniMaxClipBinTreePicker: CLIP_BIN_COMBO_LABELS,
+    MiniMaxClipBinTreePickerEncrypt: CLIP_BIN_COMBO_LABELS,
     MiniMaxH3LatentUpscaleLoader: {
         precision: {
             auto: { zh: "自动 (auto)", en: "auto" },
