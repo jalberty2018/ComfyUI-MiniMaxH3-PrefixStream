@@ -1089,8 +1089,16 @@ def save_pass2_for_existing_clip(
         with open(meta_json_path, "r", encoding="utf-8") as f:
             meta_dict = json.load(f)
 
-    if bool(meta_dict.get("encrypted_images")) != encrypt_images:
+    if meta_dict.get("encrypted_images") and not encrypt_images:
         raise ValueError("Use the same Clip Bin Saver mode as the original clip for a Pass-2 upgrade.")
+    if encrypt_images and not meta_dict.get("encrypted_images"):
+        for name in ("first_frame.png", "tail_frame.png", "preview.png",
+                     "pass1_first_frame.png", "pass1_tail_frame.png"):
+            path = os.path.join(clip_dir, name)
+            if os.path.isfile(path):
+                with open_image(path) as image:
+                    save_image(image, path, True)
+        meta_dict["encrypted_images"] = True
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     pass2_file = os.path.join(clip_dir, PASS2_LATENT_FILENAME)
@@ -1147,7 +1155,7 @@ def save_pass2_for_existing_clip(
     else:
         preview_pil = create_placeholder_card(str(meta_dict.get("shot_tag") or clip_id), "Pass 2 HD")
 
-    if save_video:
+    if save_video and not encrypt_images:
         video_saved = False
         saved_video_filename = meta_dict.get("video_file")
         video_src_input = raw_video_source if raw_video_source is not None and str(raw_video_source).strip() else associated_video_path
