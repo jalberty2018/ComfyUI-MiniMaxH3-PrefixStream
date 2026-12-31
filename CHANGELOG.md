@@ -4,6 +4,54 @@
 
 ---
 
+## v2.11.2 · 修复 Root Photo Anchor 跨通道偏色放大并补充逐通道诊断日志
+
+- **修复 Root Photo Anchor 在高光通道不对称与空间场校正下引入青绿偏色**（`pipeline/root_photo_anchor.py`）：
+  - `chroma_gap` 保护同时检查 `d_mid`（`q50`）与 `d_hi`（`q90`），并将衰减区间收紧至 `[0.04, 0.08]`，防止中灰均衡但高光通道失衡时直接放行。
+  - 对 `raw_shift`（相对均值钳制 `±0.008`）、`raw_scale`（相对均值钳制 `±0.03`）以及 `3×2` 粗空间场（相对每格亮度均值钳制 `±0.008`）约束色度残差，在保留亮度/曝光稳定校正的同时阻断分通道偏色放大。
+  - 日志补充 `mean_dRGB=(R,G,B)` 逐通道偏移输出（`apply_pure_3d_rgb_photo_anchor` 与 `apply_pass2_exposure_preserve` 返回 `mean_drgb_vec`）。
+- **测试与验证**（`tests/test_root_photo_anchor.py`）：
+  - 新增 `test_d_hi_asymmetry_and_spatial_field_do_not_inject_cyan_cast` 回归测试，覆盖轻度高光通道不对称钳制、大色偏衰减跳过与 `3×2` 空间场色度有界性；全量 `unittest` **438 项通过（`skipped=1`）**。
+  - 同配置同种子（`2026123113`）ComfyUI 在线 A/B 实测（`Shot 4` 旋转镜头）：`[Root Photo Anchor] mean_dRGB` 从 `+0.0703`（`max_d24=0.4245`）收敛至 `+0.0426 (+0.0369, +0.0476, +0.0434)`（`max_d24=0.1376`，**`-67.6%`**），纯夜空 `delta (R-G)` 从 `-1.60` 降至 **`-0.39`（`4.1×` 改善）**，latent 夜空 `R-G` 从 `-0.2915` 回落至 `-0.2583`（贴合 `Root` `-0.2622`）。
+
+---
+
+## v2.11.1 · 修复 Clip Bin 左侧栏模式与采样阶段按钮样式溢出
+
+- **修复英文及非中文界面下「生成模式」按钮溢出重叠**（`web/clip_bin_picker.css`、`web/clip_bin_picker.js`，#14）：按 `getComfyLocale() === "zh"` 切换布局——中文保持 2 列紧凑网格，英文及其他非中文语言自动切为 `.minimax-rail-mode-list.is-stacked` 竖排全宽列表，并补齐 `min-width: 0; overflow: hidden; text-overflow: ellipsis;` 防止极端窄列溢出。
+- **修复「采样阶段」（一采 / 1+2采高清 / 补跑2采）按钮样式溢出**（`web/clip_bin_picker.css`）：将 `.minimax-rail-stage-grid` 从 3 等分窄列（每列约 `62px`）改为带深色圆角底座的竖排全宽列表，统一按钮高度与左对齐，消除中英文标签截断或溢出。
+- **验证**：`node --check web/clip_bin_picker.js`、`node tests/test_clip_bin_frontend.cjs` 与 `node tests/test_continuation_ui.mjs`（2/2）全部通过。
+
+---
+
+## v2.11.0 · 无缝循环升级、注意力后端通用兼容、性能优化与时间轴稳定性加固
+
+- **注意力后端通用兼容层**（`pipeline/attn_compat.py`、`pipeline/anchor_sink.py`、`pipeline/midblock_attn_sink.py`、`pipeline/one_take_guard.py`、`pipeline/loop_guidance.py`、`pipeline/av_decouple_attn.py`）：
+  - 全部生产注意力钩子统一经 `optimized_attention_override` 链式接入（零 `blocks.{b}.attn.forward` `object_patches`），兼容 Comfy Kitchen（`--use-ck-attention`、`ModelAttentionBackend`、`preferred_attention`）、SageAttention / SageAttention3、ComfyUI-sol-attn（绝不绕过无 `.container_function` 的上层 override）、ComfyUI-H3-FastStream（透传 `.is_dense_step` 并保留 `_extract_lighting_override` 所需的 4 个直接闭包变量）、FlashAttention、xFormers 与 PyTorch SDPA。
+  - 修复 Comfy Kitchen `.container_function` 包装的张量生命周期：`_container_override` 不再保留 `q_raw/k_raw/v_raw` 局部变量，替换容器时立即 `take()` + `del` 旧容器，保证 `prequantize_int8_attention` 在 INT8 计算前释放原始 Q/K/V。
+  - `pipeline/loop_guidance.py` 复用共享 `make_kv_steering_override` / `apply_span_gains` 并清理废弃 SDPA 死代码；`pipeline/av_decouple_attn.py` 在 `alpha==0` (`key_drop`) 优先走原生后端。
+- **精确 LSE FlashAttention2 快路径与防移位校验**（`pipeline/anchor_sink.py`、`pipeline/midblock_attn_sink.py`、`pipeline/one_take_guard.py`）：
+  - 保留既有查询作用域 LSE 逻辑，确保负 `Q·K` 下锚点增强方向单调不反转、`text`/`audio`/`prefix`/接缝步比特级隔离及外部 `ref_img` 纯 AC 去直流（`dc_retain=0.0`）。
+  - CUDA `bf16`/`fp16` 下优先调用内置 `_scaled_dot_product_flash_attention` 返回 LSE（失败回退 `_scaled_dot_product_efficient_attention`），RTX 4080 实测提速 **`1.69×–1.73×`**（`mean_abs_diff <= 2e-5`）。
+  - 在递增 `block_idx` 前校验 `layout` 与 `seq_len`，避免 `TokenRefiner` 短文本调用偏移块索引。
+- **无缝闭环与审阅修复**（`pipeline/loop_guidance.py`、`pipeline/loop_seam.py`、`pipeline/loop_ring_refine.py`、`pipeline/tail_overshoot_filter.py`、`pipeline/latent_stitcher.py`、`engine/continuation_state.py`、`nodes.py`）：
+  - `Seamless Loop` 默认仅限同场景回环，升级为单次原生 K-steering + 可选环缝双端重绘节点 `MiniMaxClipBinLoopRefineDecode`、候选择优节点 `MiniMaxLoopTakeSelector` 与 Clip Bin 补跑二采状态恢复；修复尾部预测指纹/源长度往返与非根片段闭环前导 Halo 对齐。
+  - `loop_seam.py` 的 WSOLA 插值改为局部 `cand` 切片（避免全片 FP32 拷贝）；`loop_ring_refine.py` 修复无音轨闭环 `NestedTensor` 占位与 batch 维展开，并透传 OOM / 中断异常；`nodes.py` Pass 1 `Seamless Loop` 同步按 `lead_ticks` 裁切 `left_audio`；`engine/clip_frames.py` 在 `pass1_only` 桥接路由中保留 `MiniMaxLoopTakeSelector`；修正 `MiniMaxLoopTakeSelector` 中文描述。
+- **时间轴、磁盘导出与兼容性加固**（`engine/timeline_session_manager.py`、`engine/clip_bin_api.py`、`web/video_timeline.js`、`web/config_studio.js`、`pipeline/disk_stream.py`、`engine/continuation_state.py`、`engine/clip_bin_manager.py`、`pipeline/attn_compat.py`、`pipeline/continuation_orchestrator.py`）：
+  - `TimelineSession` 增加 `RLock` 与 `get_meta_snapshot()` 保护并发读写；`/minimax/timeline/probe_video` 增加参数校验与 `fps` 变更检测；修复短 FFmpeg 解码长度适配、奇数分辨率/RGBA 导出、`seam_blend_frames=2` 开区间余弦混合、空输入校验、回退 `is_edited=False`、原子临时 MP4/`-shortest`/UUID 临时 WAV 导出、子进程超时清理、音频 8 字节对齐与失败探测不入缓存，并移除零调用废弃补丁方法。
+  - `web/video_timeline.js` 修复 `Map` 型 `graph.links` 解析、空白项目名/`chunk_length<16` 无限探测循环、`<video>` `isSeeking` 死锁与 `play()` 异常、`edits` 对齐吸附、`onRemoved` 媒体释放、自动跳转非阻塞提示、HTML 转义与 `is_fully_assembled` 判断；`web/config_studio.js` 补齐 `loop_mode` 默认回退。
+  - `pipeline/disk_stream.py` 增加 `fps` 合法性与 4D 检查、`created_segment` 移入 `try` 清理路径，并补齐 Windows `get_ffmpeg_path()` 回退。
+  - 新增 `unwrap_all_prefixstream_overrides` 统一清理任意顺序叠放的 PrefixStream override，首段与续写路径同步调用清理；补齐 `anchor_sink`/`midblock`/`one_take_guard` 短 `q`/`k` 边界校验、`lse_disabled` 锁存与停用 `seam_set` 跳过；`av_decouple_attn` 接入 `resolve_block_index_and_check_seq`、`.reshape()` 与 OOM 透传；清理 `anchor_sink.py` 废弃死代码。
+  - 修复 `minimax_tail_overshoot` 在 Clip Bin `decode_state` / `ClipMeta` 的持久化往返，`SplitSigmas` 中段跳过录制及 `video_context_denoise > 0` 跳过前缀恢复；`loop_guidance` 兼容只读 `model_options` 并补齐 `pos_ids` 越界检查。
+- **保守说明与实测回归**（详表见 [ATTENTION_COMPAT_CN.md](docs/ATTENTION_COMPAT_CN.md)）：
+  - 本版**冻结防劣化算法与默认参数**（与 `v2.10.0` 一致），定位为功能升级与稳定性版本，不宣称未经额外受控实验验证的新增画质收益。
+  - Stage 1（RTX 4080）：Comfy Kitchen INT8 `[1,24,24576,128]` 容器峰值显存 `648.6 MB`（`0.0 MB` 额外开销）；`ComfyUI-H3-FastStream` 正确识别 `ref_img` / `bridge_target` / `slot0`（`dense_int8=37, ext_attn=13, fallback=0`）。
+  - Stage 2（ComfyUI 在线 `576×576` / `73f` / `4 steps`）：`ComfyKitchen` / `SageAttention` / `SolAttn` / `H3FastStream` 全部 8/8 通过；隔离 A/B 复测 `ComfyKitchen` `Seamless Loop` `18.97–19.07 s`、`Original` `18.48 s`、`SageAttention` `19.10 s`。
+  - **黄蓉 50 秒口播稳定性回归重跑与同底模 `S02` 受控 A/B**（`Prod_v211_TH50`，`minimax_h3_ref2va_int8_convrot` / `608×832` / `10` 镜 / `H3-FastStream SOL Top 12%`）：全程无错误、`fallback=0`、`max_prefix_err=0.0`，连续导出 `1229` 帧 / `51.21 s`（含 `32 kHz` 音轨，耗时 `84.15 s`）。因历史留档 `Prod_v210r2_TH50` 使用 `PRISM_int8` 底模（不可跨底模比较画质/音质），另在同底模 `minimax_h3_ref2va_int8_convrot` 下完成 `S02` `2×2` 受控 A/B（`main`/`dev` × 原生 SDPA / `H3-FastStream SOL`）：原生后端下 `dev` 与 `main` 音频与视频指标一致（`a_body_std 0.5108` vs `0.5117`、`v_std 1.0649` vs `1.0649`、`corrD 0.0422` vs `0.0421`、`mean_L2 0.0358` vs `0.0358`、`rms_b 0.11176` vs `0.11056`、`sf15_b 0.07887` vs `0.07734`）；相对 `Prod_v210r2_TH50` 的音频差异（`a_body_std 0.5406 → 0.5092–0.5117`）在未改动的 `v2.10.0` `main` 上完整复现，确认源自底模差异而非 `v2.11.0` 代码退化。同时实测 `H3-FastStream` 在 `v2.11.0` 下正常保住 24 个原生 INT8 块（`ext_attn=26`，`~14.3 s/step`），而 `v2.10.0` `main` 全部走 `ext_attn=50`（`~20.4 s/step`）。
+  - 自动化测试：`unittest` `437` 项通过（`skipped=1`）、顶层 `def test_*` `45/45` 通过、前端 JS 测试全部通过、27 个节点与 7 套示例工作流审计通过。
+
+---
+
 ## v2.10.0 · 深层 Split-Anchor Joint-AV 注意力、v7 全轨迹流形闭环、静音啸叫陷波与 One-Take 场景无关守护
 
 - **精确索引 Split-Anchor Joint-AV 注意力**（`pipeline/midblock_attn_sink.py`、`pipeline/anchor_sink.py`）：改用精确 `transformer_options["block_index"]` 修复 `TokenRefiner` 导致的 `+2` 偏移（覆盖 blocks `10,12,14,16`、`18,21,24,27,30` 及 `31–47`）；分离同景 `Ref2V`（`dc_retain=1.0`）与外部 `char_sheet`（`dc_retain=0.0`），接入分头角色尾段衰减、正文流形内 `V_tail → V_ref2v` 清洗与原生 `Ref2A` 注意力增强（口播专用）。
