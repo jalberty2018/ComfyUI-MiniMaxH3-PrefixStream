@@ -4699,14 +4699,7 @@ class MiniMaxClipBinLineageDecodeNode:
         global_audio_normalize: bool = True,
         repair_loop_seam: bool = True,
     ) -> Tuple[torch.Tensor, Optional[Dict[str, Any]], int, str]:
-        raw = (lineage or "").strip()
-        if not raw or raw == "[INITIAL_GENERATION]":
-            from comfy_execution.graph import ExecutionBlocker
-
-            # There is no saved lineage to export while generating the first clip.
-            return (ExecutionBlocker(None),) * len(self.RETURN_TYPES)
-
-        project_name, start_clip_id, end_clip_id, replacement_clip_id, merge_clip_id, merge_choices = _parse_lineage_input(raw)
+        project_name, start_clip_id, end_clip_id, replacement_clip_id, merge_clip_id, merge_choices = _parse_lineage_input(lineage)
 
         register_last_h3_vaes(video_vae, audio_vae)
         images, audio_out, info = decode_clip_bin_lineage_range(
